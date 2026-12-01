@@ -1,9 +1,8 @@
 const workbench = document.getElementById("workbench");
 const scene = document.getElementById("scene");
-const waypoints = [...workbench.querySelectorAll(".scene-waypoints [data-stop]")];
-const motionToggle = document.getElementById("motion-toggle");
+const navigationLinks = [...document.querySelectorAll(".site-header [data-stop]")];
+const projectsButton = document.querySelector(".nav-projects");
 const sceneStatus = document.getElementById("scene-status");
-const sceneCount = document.getElementById("scene-count");
 const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
 const narrowScreen = window.matchMedia("(max-width: 43rem), (max-width: 58rem) and (max-height: 32rem) and (pointer: coarse)");
 const stationRoutes = {
@@ -17,14 +16,11 @@ const stationRoutes = {
 
 const stations = [...scene.querySelectorAll(".station")].map((element, index) => {
   const id = element.id.replace("station-", "");
-  const waypoint = waypoints.find(button => button.dataset.stop === id);
 
   return {
     id,
     index,
     element,
-    waypoint,
-    name: waypoint.textContent,
     heading: element.querySelector("h1, h2"),
     position: { x: 0, y: 0 }
   };
@@ -42,7 +38,6 @@ let suppressObjectClick = false;
 let pendingFocus;
 let enteringStation;
 let reduceMotion = motionPreference.matches;
-let userMotionChoice;
 
 function paintCamera() {
   scene.style.setProperty("--camera-x", `${camera.x.toFixed(2)}px`);
@@ -83,7 +78,7 @@ function advanceCamera(timestamp) {
   if (enteringStation) {
     enteringStation.element.inert = false;
     enteringStation.element.removeAttribute("aria-hidden");
-    sceneStatus.textContent = enteringStation.name;
+    sceneStatus.textContent = enteringStation.heading.textContent;
     scene.classList.remove("is-moving");
     enteringStation = undefined;
   }
@@ -100,7 +95,8 @@ function requestCamera() {
 function moveTo(station, focusHeading = false) {
   const leaving = active !== station;
   if (leaving && active.element.contains(document.activeElement)) {
-    station.waypoint.focus({ preventScroll: true });
+    const link = navigationLinks.find(trigger => trigger.dataset.stop === station.id) ?? projectsButton;
+    link.focus({ preventScroll: true });
   }
 
   if (leaving) {
@@ -110,7 +106,6 @@ function moveTo(station, focusHeading = false) {
 
   active = station;
   scene.dataset.current = station.id;
-  sceneCount.textContent = `${station.index + 1}/${stations.length}`;
   for (const stop of stations) {
     const selected = stop === station;
     stop.element.classList.toggle("is-active", selected);
@@ -118,7 +113,10 @@ function moveTo(station, focusHeading = false) {
     stop.element.inert = !interactive;
     if (interactive) stop.element.removeAttribute("aria-hidden");
     else stop.element.setAttribute("aria-hidden", "true");
-    stop.waypoint.setAttribute("aria-pressed", String(selected));
+  }
+  for (const link of navigationLinks) {
+    if (link.dataset.stop === station.id) link.setAttribute("aria-current", "location");
+    else link.removeAttribute("aria-current");
   }
 
   camera.targetX = station.position.x;
@@ -159,7 +157,7 @@ function syncRoute() {
   if (!station) return;
   for (const panel of [...document.querySelectorAll(".project-dialog[open]")].reverse()) panel.close();
   moveTo(station);
-  if (route === "#projects") document.querySelector(".nav-projects").click();
+  if (route === "#projects") projectsButton.click();
 }
 
 for (const trigger of document.querySelectorAll("[data-stop]")) {
@@ -169,27 +167,11 @@ for (const trigger of document.querySelectorAll("[data-stop]")) {
       event.preventDefault();
     }
     const stop = stations.find(station => station.id === trigger.dataset.stop);
-    visit(stop, !trigger.closest(".scene-waypoints"));
+    visit(stop, true);
   });
 }
 
 window.addEventListener("hashchange", syncRoute);
-
-for (const button of waypoints) {
-  button.addEventListener("keydown", event => {
-    const index = waypoints.indexOf(button);
-    const nextIndex = {
-      ArrowLeft: (index + waypoints.length - 1) % waypoints.length,
-      ArrowRight: (index + 1) % waypoints.length,
-      Home: 0,
-      End: waypoints.length - 1
-    }[event.key];
-    if (nextIndex === undefined) return;
-    event.preventDefault();
-    waypoints[nextIndex].focus({ preventScroll: true });
-    visit(stations[nextIndex]);
-  });
-}
 
 scene.addEventListener("pointerdown", event => {
   if (!event.isPrimary || event.button !== 0) return;
@@ -299,20 +281,14 @@ scene.addEventListener("pointerleave", () => {
 });
 
 function applyMotionPreference() {
-  reduceMotion = userMotionChoice ?? motionPreference.matches;
+  reduceMotion = motionPreference.matches;
   workbench.dataset.motion = reduceMotion ? "reduced" : "full";
-  motionToggle.setAttribute("aria-pressed", String(reduceMotion));
   if (reduceMotion) {
     camera.targetTiltX = 0;
     camera.targetTiltY = 0;
     requestCamera();
   }
 }
-
-motionToggle.addEventListener("click", () => {
-  userMotionChoice = !reduceMotion;
-  applyMotionPreference();
-});
 
 motionPreference.addEventListener("change", applyMotionPreference);
 new ResizeObserver(positionStations).observe(scene);
